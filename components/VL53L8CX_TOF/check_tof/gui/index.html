@@ -1,0 +1,739 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V851S · VL53L8CX Depth Viewer</title>
+<style>
+  :root{
+    --bg:#0e1115; --panel:#161a20; --panel2:#1c2128; --line:#262d36;
+    --text:#e7eaee; --muted:#8b95a3; --accent:#4cc2ff; --ok:#3ddc97; --bad:#ff6b6b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);
+    font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 16px;
+    border-bottom:1px solid var(--line);background:var(--panel)}
+  header h1{font-size:16px;margin:0 8px 0 0;font-weight:600;letter-spacing:.2px}
+  header h1 small{color:var(--muted);font-weight:400;margin-left:6px}
+  .grow{flex:1}
+  button{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);
+    border-radius:8px;padding:7px 14px;cursor:pointer}
+  button:hover{border-color:#3a4552}
+  button.primary{background:var(--accent);color:#04202e;border-color:var(--accent);font-weight:600}
+  button.primary.on{background:var(--bad);border-color:var(--bad);color:#2a0505}
+  button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+  .pill{display:inline-flex;align-items:center;gap:8px;padding:4px 10px;border-radius:999px;
+    background:var(--panel2);border:1px solid var(--line);color:var(--muted);font-size:13px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+  .pill.live .dot{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .pill.err .dot{background:var(--bad)}
+
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;padding:16px;
+    max-width:1400px;margin:0 auto}
+  @media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+  .card h2{font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);
+    margin:0 0 10px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+  .card h2 span{text-transform:none;letter-spacing:0;font-weight:400}
+  canvas{display:block;width:100%;aspect-ratio:1/1;border-radius:8px;background:#0a0c0f;touch-action:none}
+  .camera-wrap{position:relative;background:#0a0c0f;border-radius:8px;overflow:hidden} #cameraVideo{display:block;width:100%;aspect-ratio:4/3} #cameraOverlay{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);background:#0a0c0fcc;padding:20px;text-align:center}
+  #map{cursor:crosshair}
+
+  .legend{margin-top:10px}
+  .bar{height:12px;border-radius:6px;border:1px solid var(--line)}
+  .ticks{display:flex;justify-content:space-between;font:12px var(--mono);color:var(--muted);margin-top:4px}
+  .readout{font:12px var(--mono);color:var(--muted);margin-top:8px;min-height:18px}
+
+  .wide{grid-column:1/-1}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
+  .stat{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+  .stat b{display:block;font:600 20px var(--mono);margin-top:2px}
+  .stat span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+  .controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px 24px}
+  .ctl{display:flex;flex-direction:column;gap:6px}
+  .ctl label{font-size:12px;color:var(--muted)}
+  .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  input[type=range]{flex:1;min-width:120px;accent-color:var(--accent)}
+  input[type=number]{width:74px;font:inherit;background:var(--panel2);color:var(--text);
+    border:1px solid var(--line);border-radius:6px;padding:4px 8px}
+  input[type=checkbox]{accent-color:var(--accent)}
+  select{font:inherit;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+  #serialPort{max-width:min(100%,520px)}
+  .row button{padding:5px 10px;font-size:13px}
+  .chk{display:flex;align-items:center;gap:6px;color:var(--text);font-size:13px}
+  details{margin-top:4px} summary{cursor:pointer;color:var(--muted);font-size:12px}
+  pre#log{margin:8px 0 0;max-height:160px;overflow:auto;font:12px var(--mono);color:var(--muted);
+    background:#0a0c0f;border:1px solid var(--line);border-radius:8px;padding:8px;white-space:pre-wrap}
+  #warn{display:none;margin:16px;padding:12px 16px;border-radius:10px;background:#3a1b1b;
+    border:1px solid #6b2a2a;color:#ffc9c9}
+</style>
+</head>
+<body>
+<header>
+  <h1>VL53L8CX <small>V851S · 8×8 · 15 Hz</small></h1>
+  <button id="btnReset" title="Khởi động lại chương trình đọc sensor trên V851S">Chạy lại sensor</button>
+  <button id="btnPause" aria-pressed="false">Tạm dừng</button>
+  <label for="serialPort">Cổng USB</label>
+  <select id="serialPort" aria-label="Cổng USB"><option value="">Tự động dò cổng</option></select>
+  <button id="btnPorts" title="Quét lại danh sách cổng USB">Quét lại</button>
+  <span class="grow"></span>
+  <span id="status" class="pill"><i class="dot"></i><span id="statusText">Đang kết nối tới server…</span></span>
+</header>
+
+<div id="warn">Không kết nối được tới server. Hãy chạy <code>python3 server.py</code> trong thư mục
+  <code>gui</code> rồi mở <code>http://localhost:8515</code> (không mở file .html trực tiếp).</div>
+
+<p id="rateDetail" style="padding:0 16px;color:var(--muted)">Đang đo tốc độ thực tế…</p>
+<p id="portDetail" role="status" style="padding:0 16px;color:var(--muted)">Đang kiểm tra cổng USB…</p>
+<main>
+  <section class="card">
+    <h2>Bản đồ độ sâu <span id="mapInfo">sáng = gần · tối = xa</span></h2>
+    <canvas id="map" width="640" height="640"></canvas>
+    <div class="legend">
+      <div id="bar" class="bar"></div>
+      <div class="ticks"><span id="tLo">– mm</span><span id="tMid"></span><span id="tHi">– mm</span></div>
+    </div>
+    <div id="readout" class="readout">Rê chuột lên ô để xem khoảng cách.</div>
+  </section>
+
+  <section class="card">
+    <h2>Camera V851S <span id="cameraFormat">H.264 · 640×480 · 15 FPS</span></h2>
+    <div class="camera-wrap"><video id="cameraVideo" autoplay muted playsinline controls></video><div id="cameraOverlay">Đang kết nối camera…</div></div>
+    <div class="row" style="margin-top:10px"><button id="cameraReconnect">Kết nối lại</button><span id="cameraMetrics" class="readout"></span></div>
+    <div class="row" style="margin:10px 0">
+      <label for="detectorMode">Chế độ camera V851S</label>
+      <select id="detectorMode"><option value="stream">Chỉ xem camera · không chạy AI</option><option value="person">Detect người · YOLO</option><option value="sign">Detect biển báo · YOLO 640×640</option><option value="lane">Detect lane · CLRNet</option><option value="trilitenet">Detect lane · TriLiteNet Base (thử nghiệm)</option><option value="pinet">Detect lane · PiNet-3H (thử nghiệm)</option></select>
+      <button id="detectorApply">Áp dụng</button>
+    </div>
+    <div id="detectorState" class="readout" role="status"></div>
+    <div id="detectorTiming" class="readout" style="white-space:pre-line"></div>
+    <div id="cameraStatus" class="readout" role="status">Đang kiểm tra RTSP…</div>
+  </section>
+
+  <section class="card wide">
+    <h2>Wi-Fi V851S <span>cấu hình qua USB · mạng 2,4 GHz · WPA2</span></h2>
+    <form id="wifiForm" class="row" style="flex-wrap:wrap">
+      <label for="wifiSsid">Tên Wi-Fi</label>
+      <input id="wifiSsid" list="wifiNetworks" maxlength="32" autocomplete="off" required placeholder="SSID mạng 2,4 GHz">
+      <datalist id="wifiNetworks"></datalist>
+      <label for="wifiPassword">Mật khẩu</label>
+      <input id="wifiPassword" type="password" minlength="8" maxlength="63" autocomplete="new-password" required>
+      <button id="wifiConnect" type="submit">Lưu & kết nối</button>
+      <button id="wifiScan" type="button">Quét mạng</button>
+    </form>
+    <div id="wifiStatus" class="readout" role="status">Đang kiểm tra Wi-Fi trên mạch…</div>
+  </section>
+
+  <section class="card wide">
+    <div class="stats">
+      <div class="stat"><span>FPS</span><b id="sFps">–</b></div>
+      <div class="stat"><span>Zone hợp lệ</span><b id="sValid">–</b></div>
+      <div class="stat"><span>Gần nhất</span><b id="sMin">–</b></div>
+      <div class="stat"><span>Xa nhất</span><b id="sMax">–</b></div>
+      <div class="stat"><span>Giữa ảnh</span><b id="sCenter">–</b></div>
+      <div class="stat"><span>Vật thể (so với nền)</span><b id="sObj">–</b></div>
+    </div>
+  </section>
+
+  <section class="card wide">
+    <h2>Tuỳ chỉnh</h2>
+    <div class="controls">
+      <div class="ctl">
+        <label>Kiểu ảnh 2D</label>
+        <div class="row">
+          <select id="view">
+            <option value="cells">Ô 8×8 (dữ liệu thật)</option>
+            <option value="smooth">Mượt + đổ bóng</option>
+          </select>
+          <select id="palette">
+            <option value="inferno">Màu: sáng = gần</option>
+            <option value="turbo">Màu: cầu vồng</option>
+            <option value="gray">Màu: xám</option>
+          </select>
+        </div>
+        <div class="row">
+          <label class="chk"><input id="nums" type="checkbox"> Hiện số (mm)</label>
+          <label class="chk"><input id="edges" type="checkbox"> Viền mép vật</label>
+        </div>
+      </div>
+      <div class="ctl">
+        <label>Độ nhạy viền mép vật — chênh lệch ≥ <span id="edgeVal">40</span> mm</label>
+        <input id="edgeMm" type="range" min="10" max="300" step="5">
+        <label>Làm mượt theo thời gian — <span id="smVal">0.40</span></label>
+        <input id="smooth" type="range" min="0" max="0.9" step="0.05">
+      </div>
+      <div class="ctl">
+        <label>Dải màu</label>
+        <div class="row">
+          <select id="rangeMode">
+            <option value="auto">Tự động (bỏ điểm nhiễu)</option>
+            <option value="fixed">Cố định</option>
+          </select>
+          <input id="near" type="number" min="0" max="4000" step="10"> –
+          <input id="far" type="number" min="20" max="4000" step="10"> mm
+        </div>
+      </div>
+      <div class="ctl">
+        <label>Tách vật thể khỏi nền — <span id="bgInfo">chưa chụp nền</span></label>
+        <div class="row">
+          <button id="btnBg">Chụp nền</button>
+          <button id="btnBgClear">Xoá nền</button>
+          <label class="chk"><input id="objOnly" type="checkbox"> Chỉ tô màu vật thể</label>
+        </div>
+        <label>Vật thể = gần hơn nền ≥ <span id="objVal">30</span> mm</label>
+        <input id="objMm" type="range" min="10" max="300" step="5">
+      </div>
+      <div class="ctl">
+        <label>Hướng ảnh</label>
+        <div class="row">
+          <label class="chk"><input id="flipH" type="checkbox"> Lật ngang</label>
+          <label class="chk"><input id="flipV" type="checkbox"> Lật dọc</label>
+          <label class="chk"><input id="swap" type="checkbox"> Đổi X↔Y</label>
+        </div>
+        <label>Kiểm tra: đưa tay vào phía trên-bên trái cảm biến (nhìn từ sau cảm biến). Nếu ô sáng lên sai góc thì chỉnh ở đây.</label>
+      </div>
+    </div>
+    <details>
+      <summary>Log từ board (dòng không phải dữ liệu)</summary>
+      <pre id="log"></pre>
+    </details>
+  </section>
+</main>
+
+<script src="/vendor/mediamtx-reader.js"></script>
+<script>
+(() => {
+'use strict';
+const N = 8, NZ = N * N, FOV = 45 * Math.PI / 180;
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+/* ---------- options (remembered in this browser) ---------- */
+const DEFAULTS = { view: 'cells', palette: 'inferno', nums: true, edges: true, edgeMm: 40, smooth: .4,
+                   rangeMode: 'auto', near: 0, far: 1000, objOnly: false, objMm: 30,
+                   flipH: false, flipV: false, swap: false, orientationVersion: 1 };
+let opt = { ...DEFAULTS };
+try {
+  const saved = JSON.parse(localStorage.getItem('tofviewer.opt') || '{}');
+  Object.assign(opt, saved);
+  // Mirror the previous view once, including browsers with saved options.
+  if (saved.orientationVersion !== DEFAULTS.orientationVersion) {
+    opt.flipH = typeof saved.flipH === 'boolean' ? !saved.flipH : DEFAULTS.flipH;
+    opt.orientationVersion = DEFAULTS.orientationVersion;
+  }
+} catch (e) {}
+const saveOpt = () => { try { localStorage.setItem('tofviewer.opt', JSON.stringify(opt)); } catch (e) {} };
+
+/* ---------- state ---------- */
+const S = {
+  disp: new Float32Array(NZ), ok: new Uint8Array(NZ),
+  bg: new Float32Array(NZ).fill(NaN), bgReady: false, bgCollect: null,
+  frame: 0, got: false, paused: false, dirty: true,
+  lo: 0, hi: 1000, hover: -1,
+  yaw: .6, pitch: -.45, zoom: 1,
+  fpsCount: 0, fpsT: performance.now(), fps: 0,
+};
+
+/* ---------- colour ---------- */
+function turbo(x) {
+  x = clamp(x, 0, 1);
+  const r = 34.61 + x * (1172.33 - x * (10793.56 - x * (33300.12 - x * (38394.49 - x * 14825.05))));
+  const g = 23.31 + x * (557.33 + x * (1225.33 - x * (3574.96 - x * (1073.77 + x * 707.56))));
+  const b = 27.2 + x * (3211.1 - x * (15327.97 - x * (27814 - x * (22569.18 - x * 6838.66))));
+  return [clamp(r, 0, 255) | 0, clamp(g, 0, 255) | 0, clamp(b, 0, 255) | 0];
+}
+const INF = [[0.0002189403691192265, 0.001651004631001012, -0.01948089843709184],
+             [0.1065134194856116, 0.5639564367884091, 3.932712388889277],
+             [11.60249308247187, -3.972853965665698, -15.9423941062914],
+             [-41.70399613139459, 17.43639888205313, 44.35414519872813],
+             [77.162935699427, -33.40235894210092, -81.80730925738993],
+             [-71.31942824499214, 32.62606426397723, 73.20951985803202],
+             [25.13112622477341, -12.24266895238567, -23.07032500287172]];
+function inferno(t) {
+  t = clamp(t, 0, 1); const o = [0, 0, 0];
+  for (let k = 0; k < 3; k++) { let v = INF[6][k]; for (let j = 5; j >= 0; j--) v = v * t + INF[j][k]; o[k] = clamp(v * 255, 0, 255) | 0; }
+  return o;
+}
+/* t = 1 for near, 0 for far */
+function pal(t) {
+  if (opt.palette === 'turbo') return turbo(.05 + .9 * t);
+  if (opt.palette === 'gray') { const v = 25 + 230 * clamp(t, 0, 1) | 0; return [v, v, v]; }
+  return inferno(.08 + .9 * t);                       // keep far a bit above pure black
+}
+const tOf = d => 1 - clamp((d - S.lo) / Math.max(1, S.hi - S.lo), 0, 1);
+const depthRGB = d => pal(tOf(d));
+const BGRGB = d => { const v = 38 + 40 * tOf(d) | 0; return [v, v + 3, v + 8]; };   // dimmed background
+const css = c => `rgb(${c[0]},${c[1]},${c[2]})`;
+const shadeRGB = (c, k) => [clamp(c[0] * k, 0, 255) | 0, clamp(c[1] * k, 0, 255) | 0, clamp(c[2] * k, 0, 255) | 0];
+
+/* ---------- data in ---------- */
+function ingest(vals, frame) {
+  if (S.bgCollect) {                                    // averaging frames for the background
+    const C = S.bgCollect;
+    for (let i = 0; i < NZ; i++) if (vals[i] > 0) { C.sum[i] += vals[i]; C.cnt[i]++; }
+    if (++C.n >= 20) {
+      for (let i = 0; i < NZ; i++) S.bg[i] = C.cnt[i] >= 8 ? C.sum[i] / C.cnt[i] : NaN;
+      S.bgCollect = null; S.bgReady = true;
+      $('bgInfo').textContent = 'đã chụp nền lúc ' + new Date().toLocaleTimeString();
+      if (!opt.objOnly) { opt.objOnly = true; $('objOnly').checked = true; saveOpt(); }
+    }
+  }
+  if (S.paused) return;
+  const a = 1 - opt.smooth;
+  for (let i = 0; i < NZ; i++) {
+    const d = vals[i];
+    if (d > 0) { S.disp[i] = (S.ok[i] && opt.smooth > 0) ? a * d + (1 - a) * S.disp[i] : d; S.ok[i] = 1; }
+    else S.ok[i] = 0;
+  }
+  S.frame = frame; S.got = true; S.dirty = true; S.fpsCount++;
+}
+
+/* view grids (flips applied): V = depth or NaN, B = background, O = 1 if zone is an object */
+const V = new Float32Array(NZ), B = new Float32Array(NZ), O = new Uint8Array(NZ);
+function buildView() {
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    const rr = opt.flipV ? N - 1 - r : r, cc = opt.flipH ? N - 1 - c : c;
+    const z = opt.swap ? cc * N + rr : rr * N + cc, i = r * N + c;
+    V[i] = S.ok[z] ? S.disp[z] : NaN;
+    B[i] = S.bg[z];
+    O[i] = !isNaN(V[i]) && (!S.bgReady || isNaN(B[i]) || B[i] - V[i] >= opt.objMm) ? 1 : 0;
+  }
+}
+const objMode = () => opt.objOnly && S.bgReady;
+const isBgZone = i => objMode() && !O[i];
+
+/* robust colour range: 5th..95th percentile of what matters (objects if a background is set) */
+function updateRange() {
+  if (opt.rangeMode === 'fixed') { S.lo = opt.near; S.hi = Math.max(opt.far, opt.near + 20); return false; }
+  const v = [];
+  for (let i = 0; i < NZ; i++) if (!isNaN(V[i]) && !isBgZone(i)) v.push(V[i]);
+  if (v.length < 2) return false;
+  v.sort((a, b) => a - b);
+  const q = p => v[Math.round(p * (v.length - 1))];
+  let lo = q(.05), hi = q(.95);
+  if (hi - lo < 40) { const m = (hi + lo) / 2; lo = m - 20; hi = m + 20; }
+  const pad = (hi - lo) * .08; lo = Math.max(0, lo - pad); hi += pad;
+  const dl = lo - S.lo, dh = hi - S.hi;
+  S.lo += dl * .25; S.hi += dh * .25;
+  return Math.abs(dl) > .5 || Math.abs(dh) > .5;
+}
+
+/* depth discontinuity between two zones = edge of an object */
+const isJump = (a, b) => Math.abs(a - b) >= Math.max(opt.edgeMm, .12 * Math.min(a, b));
+
+/* ---------- 2D map ---------- */
+const map = $('map'), mctx = map.getContext('2d');
+const R = 128, off = document.createElement('canvas'); off.width = off.height = R;
+const octx = off.getContext('2d'), img = octx.createImageData(R, R);
+const DP = new Float32Array(R * R), OB = new Float32Array(R * R);
+
+function hatch(x, y, w) {
+  mctx.fillStyle = '#14181d'; mctx.fillRect(x, y, w, w);
+  mctx.save(); mctx.beginPath(); mctx.rect(x, y, w, w); mctx.clip();
+  mctx.strokeStyle = '#262d36'; mctx.lineWidth = 2;
+  for (let k = -w; k < w; k += w / 5) { mctx.moveTo(x + k, y + w); mctx.lineTo(x + k + w, y); }
+  mctx.stroke(); mctx.restore();
+}
+
+function drawCells(W, cw) {
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    const i = r * N + c, d = V[i], x = c * cw, y = r * cw;
+    if (isNaN(d)) { hatch(x, y, cw); continue; }
+    mctx.fillStyle = css(isBgZone(i) ? BGRGB(d) : depthRGB(d));
+    mctx.fillRect(x, y, cw + .5, cw + .5);
+  }
+  // thin grid so the 8x8 structure is readable
+  mctx.strokeStyle = 'rgba(0,0,0,.25)'; mctx.lineWidth = 1; mctx.beginPath();
+  for (let k = 1; k < N; k++) { mctx.moveTo(k * cw, 0); mctx.lineTo(k * cw, W); mctx.moveTo(0, k * cw); mctx.lineTo(W, k * cw); }
+  mctx.stroke();
+}
+
+function drawSmooth(W) {
+  // 1) normalised bilinear upsampling of valid zones (+ object weight)
+  for (let y = 0; y < R; y++) {
+    const gy = (y + .5) / R * N - .5, y0 = Math.floor(gy), fy = gy - y0;
+    for (let x = 0; x < R; x++) {
+      const gx = (x + .5) / R * N - .5, x0 = Math.floor(gx), fx = gx - x0;
+      let sw = 0, sd = 0, so = 0;
+      for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
+        const k = clamp(y0 + j, 0, N - 1) * N + clamp(x0 + i, 0, N - 1), d = V[k];
+        if (isNaN(d)) continue;
+        const w = (i ? fx : 1 - fx) * (j ? fy : 1 - fy);
+        sw += w; sd += w * d; so += w * (isBgZone(k) ? 0 : 1);
+      }
+      const p = y * R + x;
+      DP[p] = sw < .5 ? NaN : sd / sw; OB[p] = sw > 0 ? so / sw : 0;
+    }
+  }
+  // 2) hill-shading from the depth gradient, light from the top-left
+  const px = img.data, Lx = -.55, Ly = -.55, Lz = .63;
+  for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) {
+    const p = y * R + x, d = DP[p], o = p * 4;
+    if (isNaN(d)) { px[o] = 20; px[o + 1] = 24; px[o + 2] = 29; px[o + 3] = 255; continue; }
+    const at = (xx, yy) => { const v = DP[clamp(yy, 0, R - 1) * R + clamp(xx, 0, R - 1)]; return isNaN(v) ? d : v; };
+    const s = Math.max(1, d * FOV / R);                 // mm per pixel at this depth
+    const hx = -(at(x + 1, y) - at(x - 1, y)) / (2 * s), hy = -(at(x, y + 1) - at(x, y - 1)) / (2 * s);
+    const nl = Math.hypot(hx, hy, 1);
+    const k = clamp(.45 + .75 * ((-hx * Lx - hy * Ly + Lz) / nl), .25, 1.25);
+    const base = OB[p] < .5 ? BGRGB(d) : depthRGB(d), c = shadeRGB(base, k);
+    px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = 255;
+  }
+  octx.putImageData(img, 0, 0);
+  mctx.imageSmoothingEnabled = true; mctx.drawImage(off, 0, 0, W, W);
+}
+
+function drawEdges(cw) {
+  mctx.strokeStyle = '#ffffff'; mctx.lineWidth = Math.max(2, cw * .06); mctx.lineCap = 'round';
+  mctx.beginPath();
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    const a = V[r * N + c]; if (isNaN(a)) continue;
+    if (c < N - 1) { const b = V[r * N + c + 1]; if (!isNaN(b) && isJump(a, b)) { mctx.moveTo((c + 1) * cw, r * cw); mctx.lineTo((c + 1) * cw, (r + 1) * cw); } }
+    if (r < N - 1) { const b = V[(r + 1) * N + c]; if (!isNaN(b) && isJump(a, b)) { mctx.moveTo(c * cw, (r + 1) * cw); mctx.lineTo((c + 1) * cw, (r + 1) * cw); } }
+  }
+  mctx.stroke();
+}
+
+function drawNumbers(cw) {
+  mctx.font = `600 ${Math.round(cw * .24)}px ui-monospace,Menlo,monospace`;
+  mctx.textAlign = 'center'; mctx.textBaseline = 'middle';
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    const i = r * N + c, d = V[i]; if (isNaN(d)) continue;
+    const col = isBgZone(i) ? BGRGB(d) : depthRGB(d);
+    const lum = .299 * col[0] + .587 * col[1] + .114 * col[2];
+    mctx.fillStyle = lum > 140 ? 'rgba(0,0,0,.85)' : 'rgba(255,255,255,.92)';
+    mctx.fillText(String(Math.round(d)), (c + .5) * cw, (r + .5) * cw);
+  }
+}
+
+function draw2D() {
+  const W = map.width, cw = W / N;
+  mctx.fillStyle = '#14181d'; mctx.fillRect(0, 0, W, W);
+  if (opt.view === 'smooth') drawSmooth(W); else drawCells(W, cw);
+  if (opt.edges) drawEdges(cw);
+  if (opt.nums) drawNumbers(cw);
+  if (S.hover >= 0) {
+    const r = (S.hover / N) | 0, c = S.hover % N;
+    mctx.lineWidth = 3; mctx.strokeStyle = '#4cc2ff'; mctx.strokeRect(c * cw + 2, r * cw + 2, cw - 4, cw - 4);
+  }
+}
+
+map.addEventListener('pointermove', e => {
+  const b = map.getBoundingClientRect();
+  const c = clamp(((e.clientX - b.left) / b.width * N) | 0, 0, N - 1);
+  const r = clamp(((e.clientY - b.top) / b.height * N) | 0, 0, N - 1);
+  S.hover = r * N + c; S.dirty = true;
+});
+map.addEventListener('pointerleave', () => { S.hover = -1; S.dirty = true; $('readout').textContent = 'Rê chuột lên ô để xem khoảng cách.'; });
+
+/* ---------- legend / stats / readout ---------- */
+function buildBar() {
+  const st = []; for (let i = 0; i <= 10; i++) st.push(css(pal(1 - i / 10)) + ' ' + i * 10 + '%');
+  $('bar').style.background = `linear-gradient(to right,${st.join(',')})`;
+  $('mapInfo').textContent = opt.palette === 'turbo' ? 'đỏ = gần · xanh = xa' : 'sáng = gần · tối = xa';
+}
+
+function updateUI() {
+  $('tLo').textContent = Math.round(S.lo) + ' mm (gần)';
+  $('tHi').textContent = Math.round(S.hi) + ' mm (xa)';
+  $('tMid').textContent = Math.round((S.lo + S.hi) / 2) + ' mm';
+  let mn = Infinity, mx = -Infinity, n = 0, nObj = 0;
+  for (let i = 0; i < NZ; i++) if (!isNaN(V[i])) { n++; mn = Math.min(mn, V[i]); mx = Math.max(mx, V[i]); if (S.bgReady && O[i]) nObj++; }
+  const cs = [27, 28, 35, 36].map(i => V[i]).filter(v => !isNaN(v));
+  const fmt = v => isFinite(v) ? Math.round(v) + ' mm' : '–';
+  $('sFps').textContent = S.got ? S.fps.toFixed(1) : '–';
+  $('sValid').textContent = S.got ? n + ' / ' + NZ : '–';
+  $('sMin').textContent = fmt(mn); $('sMax').textContent = fmt(mx);
+  $('sCenter').textContent = cs.length ? fmt(cs.reduce((a, b) => a + b) / cs.length) : '–';
+  $('sObj').textContent = S.bgReady ? nObj + ' zone' : (S.bgCollect ? 'đang chụp…' : 'chưa chụp nền');
+  if (S.hover >= 0) {
+    const i = S.hover, d = V[i], r = (i / N) | 0, c = i % N;
+    let t = `Zone (hàng ${r}, cột ${c}): ` + (isNaN(d) ? 'không đo được' : Math.round(d) + ' mm');
+    if (S.bgReady && !isNaN(d) && !isNaN(B[i])) t += ` · nền ${Math.round(B[i])} mm · nhô ra ${Math.round(B[i] - d)} mm`;
+    $('readout').textContent = t;
+  }
+}
+
+function frameLoop(t) {
+  if (t - S.fpsT >= 1000) { S.fps = S.fpsCount * 1000 / (t - S.fpsT); S.fpsCount = 0; S.fpsT = t; S.dirty = true; }
+  if (S.dirty) {
+    S.dirty = false; buildView();
+    if (updateRange()) S.dirty = true;                  // keep easing the colour range
+    draw2D(); updateUI();
+  }
+  requestAnimationFrame(frameLoop);
+}
+
+/* ---------- controls ---------- */
+function bind(id, key, kind) {
+  const el = $(id);
+  if (kind === 'bool') el.checked = !!opt[key]; else el.value = opt[key];
+  const apply = () => {
+    opt[key] = kind === 'bool' ? el.checked : kind === 'num' ? parseFloat(el.value) : el.value;
+    $('smVal').textContent = (+opt.smooth).toFixed(2);
+    $('edgeVal').textContent = opt.edgeMm; $('objVal').textContent = opt.objMm;
+    $('near').disabled = $('far').disabled = opt.rangeMode !== 'fixed';
+    if (key === 'palette') buildBar();
+    saveOpt(); S.dirty = true;
+  };
+  el.addEventListener('input', apply); apply();
+}
+bind('view', 'view'); bind('palette', 'palette'); bind('nums', 'nums', 'bool'); bind('edges', 'edges', 'bool');
+bind('edgeMm', 'edgeMm', 'num'); bind('smooth', 'smooth', 'num'); bind('rangeMode', 'rangeMode');
+bind('near', 'near', 'num'); bind('far', 'far', 'num'); bind('objOnly', 'objOnly', 'bool'); bind('objMm', 'objMm', 'num');
+bind('flipH', 'flipH', 'bool'); bind('flipV', 'flipV', 'bool'); bind('swap', 'swap', 'bool');
+buildBar();
+
+$('btnBg').addEventListener('click', () => {
+  S.bgCollect = { sum: new Float32Array(NZ), cnt: new Uint16Array(NZ), n: 0 };
+  $('bgInfo').textContent = 'đang chụp nền (giữ cảnh trống ~1.5 s)…'; S.dirty = true;
+});
+$('btnBgClear').addEventListener('click', () => {
+  S.bg.fill(NaN); S.bgReady = false; S.bgCollect = null;
+  $('bgInfo').textContent = 'chưa chụp nền'; S.dirty = true;
+});
+$('btnPause').addEventListener('click', e => {
+  S.paused = !S.paused; e.currentTarget.setAttribute('aria-pressed', S.paused);
+  e.currentTarget.textContent = S.paused ? 'Tiếp tục' : 'Tạm dừng';
+});
+
+function setStatus(text, cls) {
+  $('statusText').textContent = text; $('status').className = 'pill ' + (cls || '');
+}
+function logLine(s) {
+  const el = $('log'); el.textContent += s + '\n';
+  if (el.textContent.length > 8000) el.textContent = el.textContent.slice(-6000);
+  el.scrollTop = el.scrollHeight;
+}
+
+/* ---------- data from server.py (Server-Sent Events) ----------
+ * The browser never opens the serial port: server.py owns it and pushes frames here,
+ * so any number of tabs/browsers can watch at once. EventSource reconnects by itself. */
+const STATE_CLASS = { live: 'live', waiting: 'live', starting: '', noport: 'err', busy: 'err',
+                      lost: 'err', stale: 'err', sensor: 'err' };
+let lastFrameAt = 0;
+
+function handleFrame(f) {
+  if (!f || !Array.isArray(f.d) || f.d.length !== NZ) return;
+  ingest(f.d, f.n);
+  lastFrameAt = performance.now();
+}
+
+function startEvents() {
+  const es = new EventSource('/events');
+  es.addEventListener('open', () => { $('warn').style.display = 'none'; });
+  es.addEventListener('status', e => {
+    const st = JSON.parse(e.data);
+    setStatus(st.msg, STATE_CLASS[st.state] ?? '');
+  });
+  es.addEventListener('frame', e => handleFrame(JSON.parse(e.data)));
+  es.addEventListener('log', e => logLine(JSON.parse(e.data)));
+  es.addEventListener('error', () => {
+    // server stopped or page opened as a file: EventSource keeps retrying every second
+    setStatus('Mất kết nối tới server.py — đang thử lại…', 'err');
+    if (location.protocol === 'file:') $('warn').style.display = 'block';
+  });
+}
+
+$('btnReset').addEventListener('click', async () => {
+  try { await fetch('/api/reset', { method: 'POST' }); } catch (e) {}
+});
+
+let portBusy = false;
+let portSignature = '';
+async function updatePorts() {
+  if (portBusy) return;
+  try {
+    const response = await fetch('/api/ports');
+    if (!response.ok) throw new Error('Không tải được danh sách cổng');
+    const data = await response.json();
+    const signature = JSON.stringify([data.ports, data.selected_port]);
+    if (signature !== portSignature) {
+      const options = [new Option('Tự động dò cổng', '')];
+      for (const port of data.ports) {
+        const label = port.port + (port.usb_id ? ' · ' + port.usb_id : '');
+        options.push(new Option(label, port.port));
+      }
+      if (data.selected_port && !data.ports.some(p => p.port === data.selected_port))
+        options.push(new Option(data.selected_port + ' · chưa kết nối', data.selected_port));
+      $('serialPort').replaceChildren(...options);
+      $('serialPort').value = data.selected_port || '';
+      portSignature = signature;
+    }
+    $('portDetail').textContent = (data.mode === 'auto' ? 'Tự động' : 'Chọn thủ công') +
+      ' · ' + (data.active_port ? 'Đang mở ' + data.active_port : 'Đang chờ cổng USB') +
+      ' · ' + data.ports.length + ' cổng khả dụng';
+  } catch (error) {
+    $('portDetail').textContent = error.message;
+  }
+}
+$('serialPort').addEventListener('change', async () => {
+  portBusy = true;
+  let failure = '';
+  $('serialPort').disabled = true;
+  try {
+    const response = await fetch('/api/port', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ port: $('serialPort').value })
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Không đổi được cổng');
+    portSignature = '';
+  } catch (error) {
+    failure = error.message;
+  } finally {
+    portBusy = false;
+    $('serialPort').disabled = false;
+    await updatePorts();
+    if (failure) $('portDetail').textContent = failure;
+  }
+});
+$('btnPorts').addEventListener('click', updatePorts);
+setInterval(updatePorts, 3000);
+updatePorts();
+
+async function updateMetrics() {
+  try {
+    const response = await fetch('/api/status');
+    const st = await response.json();
+    $('rateDetail').textContent = `Đo trên V851S: ${st.acquisition_hz.toFixed(2)} Hz · nhận tại PC: ${st.delivery_hz.toFixed(2)} Hz · khoảng đọc trễ >100 ms: ${st.acquisition_gaps} · mất trên serial: ${st.transport_gaps}`;
+  } catch (error) { $('rateDetail').textContent = 'Chưa có thông số tốc độ'; }
+}
+setInterval(updateMetrics, 2000);
+updateMetrics();
+startEvents();
+
+async function updateWifi() {
+  try {
+    const response = await fetch('/api/wifi');
+    const state = await response.json();
+    $('wifiStatus').textContent = `${state.message}${state.ssid ? ' · ' + state.ssid : ''}${state.ip ? ' · IP: ' + state.ip : ''}`;
+    $('wifiNetworks').replaceChildren(...(state.networks || []).filter(n => n.frequency < 2500).map(n => {
+      const option = document.createElement('option'); option.value = n.ssid; option.label = `${n.signal} dBm`; return option;
+    }));
+  } catch (_) { $('wifiStatus').textContent = 'Không lấy được trạng thái Wi-Fi'; }
+}
+async function wifiRequest(payload) {
+  const response = await fetch('/api/wifi', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'Không gửi được cấu hình Wi-Fi');
+  $('wifiStatus').textContent = 'Đã gửi yêu cầu xuống mạch…';
+}
+$('wifiForm').addEventListener('submit', async event => {
+  event.preventDefault(); $('wifiConnect').disabled = true;
+  try {
+    await wifiRequest({action:'connect', ssid:$('wifiSsid').value, password:$('wifiPassword').value});
+    $('wifiPassword').value = '';
+  } catch (error) { $('wifiStatus').textContent = error.message; }
+  finally { $('wifiConnect').disabled = false; }
+});
+$('wifiScan').addEventListener('click', async () => {
+  try { await wifiRequest({action:'scan'}); } catch (error) { $('wifiStatus').textContent = error.message; }
+});
+setInterval(updateWifi, 3000); updateWifi();
+
+const cameraVideo = $('cameraVideo');
+let cameraReader, cameraLastFrame = 0, cameraFrameCount = 0, cameraWindow = performance.now();
+let cameraReceiver, cameraConnectTime = 0, cameraUpdating = false, cameraJitter = null;
+let cameraStatsPrevious = null, cameraHighDelay = 0;
+function connectCamera() {
+  if (cameraReader) cameraReader.close();
+  cameraVideo.srcObject = null; cameraLastFrame = 0;
+  cameraConnectTime = performance.now(); cameraReceiver = null;
+  cameraStatsPrevious = null; cameraJitter = null; cameraHighDelay = 0;
+  $('cameraOverlay').style.display = 'grid';
+  $('cameraOverlay').textContent = 'Đang kết nối camera…';
+  cameraReader = new MediaMTXWebRTCReader({url:location.origin + '/camera/whep',
+    onError: error => { $('cameraOverlay').textContent = 'Chưa nhận được hình · đang tự kết nối lại'; },
+    onTrack: event => {
+      if (event.track.kind !== 'video') return;
+      cameraReceiver = event.receiver;
+      try { if ('jitterBufferTarget' in cameraReceiver) cameraReceiver.jitterBufferTarget = 50; } catch (_) {}
+      cameraVideo.srcObject = event.streams[0]; cameraVideo.play().catch(() => {});
+    }
+  });
+}
+function cameraFrame(time) {
+  if (!cameraLastFrame) { cameraWindow = time; cameraFrameCount = 0; }
+  cameraLastFrame = time; cameraFrameCount++;
+  $('cameraOverlay').style.display = 'none';
+  if (time - cameraWindow >= 2000) {
+    $('cameraMetrics').textContent = `${cameraVideo.videoWidth}×${cameraVideo.videoHeight} · ${(cameraFrameCount * 1000 / (time-cameraWindow)).toFixed(1)} FPS hiển thị`;
+    cameraWindow = time; cameraFrameCount = 0;
+  }
+  cameraVideo.requestVideoFrameCallback(cameraFrame);
+}
+if (cameraVideo.requestVideoFrameCallback) cameraVideo.requestVideoFrameCallback(cameraFrame);
+let detectorEdited = false;
+$('detectorMode').addEventListener('change', () => { detectorEdited = true; });
+$('detectorApply').addEventListener('click', async () => {
+  $('detectorApply').disabled = true;
+  try {
+    const response = await fetch('/api/camera/detection', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({mode:$('detectorMode').value}), signal:AbortSignal.timeout(6000)});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Không chuyển được chế độ camera');
+    detectorEdited = false;
+    $('detectorState').textContent = 'Đã gửi yêu cầu chuyển chế độ camera…';
+  } catch (error) { $('detectorState').textContent = error.message; }
+  finally { $('detectorApply').disabled = false; }
+});
+async function updateCamera() {
+  if (cameraUpdating) return;
+  cameraUpdating = true;
+  try {
+    const response = await fetch('/api/camera', {signal:AbortSignal.timeout(4000)}); const state = await response.json();
+    const encoder = state.encoder || {};
+    $('cameraStatus').textContent = state.message + (state.rtsp_url ? ' · ' + state.rtsp_url : '') + (encoder.frames ? ` · encoder ${encoder.fps.toFixed(2)} FPS · CPU ${encoder.cpu_percent ?? '–'}% · RAM ${((encoder.rss_kb || 0)/1024).toFixed(1)} MB` : '');
+    if (encoder.width) $('cameraFormat').textContent = `H.264 · ${encoder.width}×${encoder.height} · mục tiêu ${encoder.target_fps} FPS`;
+    const detection = encoder.detection;
+    const control = state.control || {};
+    const fresh = state.heartbeat_age_s != null && state.heartbeat_age_s < 15;
+    const mode = detection?.mode || 'person';
+    if (!detectorEdited && detection) $('detectorMode').value = detection.requested_mode || mode;
+    const switching = control.state === 'sending' || (control.state === 'sent' && detection?.requested_mode !== control.requested_mode);
+    $('detectorState').textContent = control.state === 'error' ? control.message : !fresh ? 'Chưa có trạng thái mới từ board' : detection?.error ? detection.error :
+      detection?.phase === 'loading' ? 'Đang nạp model trên V851S…' : detection?.phase === 'first_inference' ? 'Đang chạy inference đầu tiên trên NPU…' : switching ? control.message :
+      mode === 'stream' && !detection?.enabled ? 'Chỉ stream · AI đã tắt' :
+      detection?.enabled ? `Đang chạy: ${mode === 'lane' ? 'CLRNet · lane' : mode === 'trilitenet' ? 'TriLiteNet Base · lane' : mode === 'pinet' ? 'PiNet-3H · lane' : mode === 'sign' ? 'YOLO · biển báo' : 'YOLO · người'} · ${mode === 'lane' ? detection.lanes + ' làn' : mode === 'trilitenet' ? detection.lane_pixels + ' pixel lane' : mode === 'pinet' ? detection.lanes + ' làn' : (mode === 'sign' ? detection.signs : detection.persons) + ' đối tượng'}${mode === 'trilitenet' || mode === 'pinet' ? '' : ' · score ≥' + detection.score_threshold}` : 'Nhận diện chưa hoạt động';
+    if (detection?.enabled && fresh && (!detection.phase || detection.phase === 'running')) {
+      const f = key => Number(detection[key] || 0).toFixed(2);
+      $('detectorTiming').textContent = `Ảnh mới nhất (ms): pre ${f('preprocess_ms')} · NPU run ${f('vip_run_ms')} · cache ${f('cache_ms')} · post ${f('postprocess_ms')} · copy ${f('copy_ms')} · vẽ ${f('draw_ms')} · encode ${f('encode_ms')} · gửi RTSP ${f('publish_ms')} · tổng ${f('pipeline_ms')}\n` +
+        `Trung bình ${detection.measured_frames} ảnh, bỏ 5 warmup (ms): pre ${f('mean_preprocess_ms')} · NPU run ${f('mean_vip_run_ms')} · cache ${f('mean_cache_ms')} · post ${f('mean_postprocess_ms')} · vẽ ${f('mean_draw_ms')} · encode ${f('mean_encode_ms')} · tổng ${f('mean_pipeline_ms')}\n` +
+        'NPU run đo quanh vip_run_network; tổng đo từ xử lý frame đến gửi H.264, chưa gồm mạng và hiển thị trình duyệt.';
+    } else $('detectorTiming').textContent = '';
+
+    if (cameraReceiver) {
+      const stats = await cameraReceiver.getStats();
+      for (const report of stats.values()) {
+        if (report.type !== 'inbound-rtp' || report.kind !== 'video') continue;
+        const current = [report.jitterBufferDelay, report.jitterBufferEmittedCount];
+        if (cameraStatsPrevious && current[1] > cameraStatsPrevious[1]) {
+          cameraJitter = 1000 * (current[0] - cameraStatsPrevious[0]) / (current[1] - cameraStatsPrevious[1]);
+          $('cameraStatus').textContent += ` · đệm trình duyệt ${cameraJitter.toFixed(0)} ms`;
+          cameraHighDelay = cameraJitter > 400 ? cameraHighDelay + 1 : 0;
+        }
+        cameraStatsPrevious = current;
+      }
+    }
+  } catch (_) { $('cameraStatus').textContent = 'Không lấy được trạng thái camera'; }
+  finally { cameraUpdating = false; }
+  if (!cameraLastFrame || performance.now() - cameraLastFrame > 3000) {
+    $('cameraOverlay').style.display = 'grid';
+    $('cameraOverlay').textContent = 'Chưa nhận được hình · đang tự kết nối lại';
+  }
+  const now = performance.now();
+  if (now - cameraConnectTime > 12000 &&
+      ((!cameraLastFrame || now - cameraLastFrame > 5000) || cameraHighDelay >= 3)) connectCamera();
+}
+$('cameraReconnect').addEventListener('click', connectCamera);
+window.addEventListener('pagehide', () => { if (cameraReader) cameraReader.close(); });
+connectCamera(); updateCamera(); setInterval(updateCamera, 2000);
+
+requestAnimationFrame(frameLoop);
+window.__viewer = { S, opt, ingest, handleFrame };   // for debugging in the console
+})();
+</script>
+</body>
+</html>

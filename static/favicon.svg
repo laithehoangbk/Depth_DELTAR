@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Lumi Depth Studio</title>
+  <rect width="64" height="64" rx="16" fill="#008c4f"/>
+  <path d="m32 14 21 11-21 11L11 25Z" fill="#fff"/>
+  <path d="m12 35 20 11 20-11M12 45l20 11 20-11" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

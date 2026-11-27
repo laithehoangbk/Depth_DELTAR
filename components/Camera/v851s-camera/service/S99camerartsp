@@ -1,0 +1,36 @@
+#!/bin/sh
+PID=/run/camera-rtsp-supervisor.pid
+running() {
+    [ -s "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null
+}
+start() {
+    [ -f /etc/camera-rtsp.enabled ] || return 0
+    running && return 0
+    [ -x /usr/bin/camera_rtsp ] && [ -x /usr/lib/camera-rtsp/supervise ] || return 1
+    mkdir -p /run
+    /usr/lib/camera-rtsp/supervise </dev/null >/dev/null 2>&1 &
+    echo $! > "$PID"
+}
+stop() {
+    if running; then
+        cam_supervisor=$(cat "$PID")
+        kill -TERM "$cam_supervisor"
+        cam_wait=0
+        while kill -0 "$cam_supervisor" 2>/dev/null; do
+            cam_wait=$((cam_wait + 1))
+            if [ "$cam_wait" -ge 15 ]; then
+                echo 'Camera did not stop within 15 seconds; inspect UART/kernel before restarting' >&2
+                return 1
+            fi
+            sleep 1
+        done
+    fi
+    rm -f "$PID"
+}
+case "${1:-start}" in
+    start) start ;;
+    stop) stop ;;
+    restart) stop && start ;;
+    status) running && cat /run/camera-rtsp.json ;;
+    *) echo "Usage: $0 {start|stop|restart|status}" >&2; exit 2 ;;
+esac

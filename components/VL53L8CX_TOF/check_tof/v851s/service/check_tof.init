@@ -1,0 +1,46 @@
+#!/bin/sh
+# Called by this board's rc.final S??* startup and rcK shutdown loops.
+PID_FILE=/tmp/check_tof-supervisor.pid
+SUPERVISOR=/usr/lib/check_tof/supervise
+
+running() {
+    [ -s "$PID_FILE" ] || return 1
+    read supervisor_pid < "$PID_FILE"
+    kill -0 "$supervisor_pid" 2>/dev/null &&
+        grep -q "$SUPERVISOR" "/proc/$supervisor_pid/cmdline" 2>/dev/null
+}
+
+start() {
+    running && return 0
+    [ -x /usr/bin/check_tof_v851s ] && [ -x "$SUPERVISOR" ] || return 1
+    setsid "$SUPERVISOR" </dev/null >/dev/null 2>&1 &
+}
+
+stop() {
+    if running; then
+        kill -TERM "$supervisor_pid" 2>/dev/null
+        count=0
+        while kill -0 "$supervisor_pid" 2>/dev/null && [ "$count" -lt 10 ]; do
+            sleep 1
+            count=$((count + 1))
+        done
+        kill -0 "$supervisor_pid" 2>/dev/null && return 1
+    fi
+    return 0
+}
+
+case "${1:-start}" in
+    start|boot) start ;;
+    stop) stop ;;
+    restart) stop && start ;;
+    status)
+        if running; then
+            echo "check_tof supervisor running: $supervisor_pid"
+            [ -r /tmp/check_tof-reader.pid ] && cat /tmp/check_tof-reader.pid
+        else
+            echo 'check_tof stopped'
+            exit 1
+        fi
+        ;;
+    *) echo "Usage: $0 {start|stop|restart|status}" >&2; exit 2 ;;
+esac

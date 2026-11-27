@@ -1,0 +1,2 @@
+deltar/*.pt filter=lfs diff=lfs merge=lfs -text
+deltar/*.zip filter=lfs diff=lfs merge=lfs -text

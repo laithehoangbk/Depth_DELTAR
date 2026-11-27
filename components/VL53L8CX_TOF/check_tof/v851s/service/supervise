@@ -1,0 +1,44 @@
+#!/bin/sh
+# Keep acquisition running when the web bridge/USB is disconnected.
+PID_FILE=/tmp/check_tof-supervisor.pid
+LOCK_DIR=/tmp/check_tof-service.lockdir
+CHILD_FILE=/tmp/check_tof-reader.pid
+child_pid=
+
+# This kernel lacks flock(2); use an atomic directory and a checked owner PID.
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+    sleep 1
+    if [ -r "$PID_FILE" ]; then
+        read previous_pid < "$PID_FILE"
+        if kill -0 "$previous_pid" 2>/dev/null &&
+            grep -q '/usr/lib/check_tof/supervise' "/proc/$previous_pid/cmdline" 2>/dev/null; then
+            exit 0
+        fi
+    fi
+    rm -rf "$LOCK_DIR"
+    mkdir "$LOCK_DIR" 2>/dev/null || exit 1
+fi
+echo $$ > "$PID_FILE"
+trap '' HUP
+
+cleanup() {
+    trap - TERM INT EXIT
+    if [ -n "$child_pid" ]; then
+        kill -TERM "$child_pid" 2>/dev/null
+        wait "$child_pid" 2>/dev/null
+    fi
+    rm -f "$PID_FILE" "$CHILD_FILE"
+    rm -rf "$LOCK_DIR"
+    exit 0
+}
+trap cleanup TERM INT EXIT
+
+while :; do
+    /usr/bin/check_tof_v851s /dev/i2c-2 </dev/null >/dev/console 2>&1 &
+    child_pid=$!
+    echo "$child_pid" > "$CHILD_FILE"
+    wait "$child_pid"
+    child_pid=
+    rm -f "$CHILD_FILE"
+    sleep 1
+done

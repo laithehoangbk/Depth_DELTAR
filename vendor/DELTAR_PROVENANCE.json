@@ -1,0 +1,9 @@
+{
+  "upstream": "https://github.com/zju3dv/deltar",
+  "commit": "f3c517562bcb2dfb9e4bbf74965f2ee76a2dd096",
+  "local_changes": [
+    "src/models/deltar.py: optional pretrained_encoder",
+    "src/models/encoder.py: optional pretrained"
+  ],
+  "snapshot": "Tracked as normal source files, not a submodule."
+}

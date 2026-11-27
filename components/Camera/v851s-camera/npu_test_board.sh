@@ -1,0 +1,2 @@
+wget -O /mnt/UDISK/npu/yolo_test.new http://10.10.60.13:8521/yolo_test > /tmp/npu-download.log 2>&1; NPU_SUM=$(md5sum /mnt/UDISK/npu/yolo_test.new); test "${NPU_SUM%% *}" = e93c5be33f1ec4f4cd178d0c6e823398 && mv /mnt/UDISK/npu/yolo_test.new /mnt/UDISK/npu/yolo_test && chmod 755 /mnt/UDISK/npu/yolo_test
+NPU_TEST_INPUT=/mnt/UDISK/npu/busstop.bin NPU_DUMP=1 /mnt/UDISK/npu/yolo_test > /mnt/UDISK/npu/smoke.log 2>&1; NPU_RC=$?; cat /mnt/UDISK/npu/smoke.log; echo NPU_RESULT=$NPU_RC

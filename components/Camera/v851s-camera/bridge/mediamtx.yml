@@ -1,0 +1,25 @@
+logLevel: info
+readTimeout: 10s
+writeTimeout: 10s
+writeQueueSize: 128
+api: true
+apiAddress: 127.0.0.1:9997
+rtsp: true
+rtspAddress: 127.0.0.1:8555
+rtspTransports: [tcp]
+rtmp: false
+hls: false
+srt: false
+moq: false
+webrtc: true
+webrtcAddress: 127.0.0.1:8889
+webrtcAllowOrigins: [http://localhost:8515, http://127.0.0.1:8515, http://localhost:8525, http://127.0.0.1:8525]
+webrtcLocalUDPAddress: 127.0.0.1:8189
+webrtcLocalTCPAddress: 127.0.0.1:8189
+webrtcIPsFromInterfaces: false
+webrtcAdditionalHosts: [127.0.0.1]
+paths:
+  camera:
+    source: rtsp://127.0.0.1:18554/camera
+    rtspTransport: tcp
+    sourceOnDemand: false

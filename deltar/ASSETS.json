@@ -1,0 +1,31 @@
+{
+  "source": "https://github.com/zju3dv/deltar#download-link",
+  "storage": "Git LFS",
+  "files": [
+    {
+      "path": "deltar/ZJUL5.zip",
+      "bytes": 627139026,
+      "sha256": "acfbd83447621068926f6114959515b67ae04591673ebb1abdc4a110d88dc0da"
+    },
+    {
+      "path": "deltar/calibration_example_data.zip",
+      "bytes": 526796173,
+      "sha256": "7fc2413a7eaf3b783af524870b9a506be986f4d1946f2191e38abc6304f96d57"
+    },
+    {
+      "path": "deltar/demo.zip",
+      "bytes": 161161820,
+      "sha256": "cb83c4f3f31e6b475c339b985f4a83fb56688572ae527aea25166dd464894bc4"
+    },
+    {
+      "path": "deltar/nyu.pt",
+      "bytes": 79564407,
+      "sha256": "a402ffbffade70f0a0ef77a28b465d8fb625dd2fcdef0115b65c98193ce1e3ef"
+    },
+    {
+      "path": "deltar/vis_data.py",
+      "bytes": 2046,
+      "sha256": "cd495fd6aedf8ff9e2736f6c43e6ebbc4785aace977aaf8c3928374087fcbcb7"
+    }
+  ]
+}
